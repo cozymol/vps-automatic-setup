@@ -64,6 +64,7 @@ else
 fi
 
 state_set SSH_PORT "$SSH_PORT"
+state_set SSH_RESTART_PENDING true
 
-log_warn "SSHD will NOT be restarted now - restart happens at finalize step"
+log_warn "SSHD will NOT be restarted now - the finalize step will ask before restarting"
 log_success "SSH hardened on port $SSH_PORT (restart pending)"

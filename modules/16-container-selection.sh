@@ -2,7 +2,7 @@
 
 REVERSE_PROXY=$(state_get REVERSE_PROXY)
 DOMAIN=$(state_get DOMAIN)
-CONTAINER_DIR=$(state_get CONTAINER_DIR)
+CONTAINER_DIR=$(state_get CONTAINER_DIR "/opt/containers")
 FRONTEND_NETWORK=$(state_get FRONTEND_NETWORK)
 SETUP_USER=$(state_get SETUP_USER)
 PUID=$(get_puid "$SETUP_USER")

@@ -13,7 +13,7 @@ if [[ -z "$DISCORD_WEBHOOK" ]]; then
     return 0
 fi
 
-CONTAINER_DIR=$(state_get CONTAINER_DIR)
+CONTAINER_DIR=$(state_get CONTAINER_DIR "/opt/containers")
 
 mkdir -p "$CONTAINER_DIR/crowdsec/config/notifications"
 

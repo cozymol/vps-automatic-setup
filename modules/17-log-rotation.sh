@@ -1,6 +1,6 @@
 # Module: Traefik log rotation
 
-CONTAINER_DIR=$(state_get CONTAINER_DIR)
+CONTAINER_DIR=$(state_get CONTAINER_DIR "/opt/containers")
 REVERSE_PROXY=$(state_get REVERSE_PROXY)
 
 if [[ "$REVERSE_PROXY" != "traefik" ]]; then

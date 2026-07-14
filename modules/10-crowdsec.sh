@@ -1,7 +1,7 @@
 # Module: CrowdSec installation and configuration
 
 REVERSE_PROXY=$(state_get REVERSE_PROXY)
-CONTAINER_DIR=$(state_get CONTAINER_DIR)
+CONTAINER_DIR=$(state_get CONTAINER_DIR "/opt/containers")
 FRONTEND_NETWORK=$(state_get FRONTEND_NETWORK)
 FRONTEND_SUBNET=$(state_get FRONTEND_SUBNET)
 
