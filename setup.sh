@@ -53,8 +53,8 @@ require_root
 detect_os
 detect_arch
 
-# Initialize state file
-touch "$STATE_FILE"
+# Initialize state file (0600 - it will hold API tokens and bouncer keys)
+state_init
 state_set "SCRIPT_DIR" "$SCRIPT_DIR"
 state_set "OS_ID" "$OS_ID"
 state_set "OS_VERSION" "$OS_VERSION"

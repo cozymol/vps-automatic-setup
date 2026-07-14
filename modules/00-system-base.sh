@@ -11,8 +11,14 @@ DEBIAN_FRONTEND=noninteractive apt install -y \
 
 state_set SYSTEM_UPDATED true
 
-# Timezone
-TIMEZONE=$(ui_inputbox "Timezone" "Enter your timezone:" "Europe/Berlin")
+# Timezone (validate against the system list, otherwise re-prompt)
+while true; do
+    TIMEZONE=$(ui_inputbox "Timezone" "Enter your timezone:" "Europe/Berlin")
+    if timedatectl list-timezones | grep -qx "$TIMEZONE"; then
+        break
+    fi
+    ui_msgbox "Invalid Timezone" "'$TIMEZONE' is not a valid timezone.\nExample: Europe/Berlin"
+done
 timedatectl set-timezone "$TIMEZONE"
 log_success "Timezone set to $TIMEZONE"
 state_set TIMEZONE "$TIMEZONE"

@@ -17,7 +17,16 @@ if [[ "$SUGGESTED" == "none" ]]; then
 fi
 
 if ui_yesno "Swap Setup" "RAM: ${RAM_MB}MB. Suggested swap: ${SUGGESTED}\n\nSetup a swap file?"; then
-    SWAP_SIZE=$(ui_inputbox "Swap Size" "Enter swap size (e.g. 2G, 4G):" "$SUGGESTED")
+    # "none" is a display value, not a valid fallocate size
+    DEFAULT_SIZE="$SUGGESTED"
+    [[ "$DEFAULT_SIZE" == "none" ]] && DEFAULT_SIZE="2G"
+    while true; do
+        SWAP_SIZE=$(ui_inputbox "Swap Size" "Enter swap size (e.g. 2G, 4G):" "$DEFAULT_SIZE")
+        if [[ "$SWAP_SIZE" =~ ^[0-9]+[MGmg]$ ]]; then
+            break
+        fi
+        ui_msgbox "Invalid Size" "'$SWAP_SIZE' is not a valid size.\nUse a number followed by M or G, e.g. 512M or 4G."
+    done
 
     if [[ -f /swapfile ]]; then
         log_warn "/swapfile already exists, skipping creation"

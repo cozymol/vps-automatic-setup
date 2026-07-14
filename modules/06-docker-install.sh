@@ -23,8 +23,12 @@ DEBIAN_FRONTEND=noninteractive apt install -y \
     docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 
 SETUP_USER=$(state_get SETUP_USER)
-usermod -aG docker "$SETUP_USER"
-log_info "Added $SETUP_USER to docker group"
+if [[ -n "$SETUP_USER" ]] && id "$SETUP_USER" &>/dev/null; then
+    usermod -aG docker "$SETUP_USER"
+    log_info "Added $SETUP_USER to docker group"
+else
+    log_warn "No setup user in state - skipping docker group membership"
+fi
 
 log_info "Configuring Docker daemon..."
 cat > /etc/docker/daemon.json <<'EOF'
@@ -37,8 +41,11 @@ cat > /etc/docker/daemon.json <<'EOF'
 }
 EOF
 
-systemctl enable --now docker
-log_success "Docker service enabled and started"
+# apt already started Docker during install (before daemon.json existed),
+# so an explicit restart is required for the log rotation config to apply
+systemctl enable docker
+systemctl restart docker
+log_success "Docker service enabled and restarted with log rotation config"
 
 log_info "Verifying Docker installation..."
 docker run --rm hello-world

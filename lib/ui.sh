@@ -18,10 +18,21 @@ _get_terminal_size() {
     echo "$rows $cols"
 }
 
+# Called when the user hits Cancel/ESC in a dialog. Asks for confirmation:
+# confirmed -> exit 130 (aborts the whole wizard via set -e in the caller),
+# not confirmed -> returns 1 so the calling dialog loop re-prompts.
+_ui_abort_confirm() {
+    if whiptail --title "Abort Setup?" --yesno "Do you really want to abort the setup?\n\nWARNING: The server may be left partially configured." 10 60; then
+        echo "Setup aborted by user." >&2
+        exit 130
+    fi
+    return 1
+}
+
 ui_msgbox() {
     local title="$1" text="$2"
     if $WHIPTAIL_AVAILABLE; then
-        whiptail --title "$title" --msgbox "$text" 12 70
+        whiptail --title "$title" --msgbox "$text" 12 70 || true
     else
         echo ""
         echo "=== $title ==="
@@ -34,7 +45,9 @@ ui_msgbox() {
 ui_yesno() {
     local title="$1" text="$2"
     if $WHIPTAIL_AVAILABLE; then
+        # ESC (rc 255) is treated like "No"
         whiptail --title "$title" --yesno "$text" 12 70
+        [[ $? -eq 0 ]]
         return $?
     else
         echo ""
@@ -48,7 +61,14 @@ ui_yesno() {
 ui_inputbox() {
     local title="$1" text="$2" default="${3:-}"
     if $WHIPTAIL_AVAILABLE; then
-        whiptail --title "$title" --inputbox "$text" 12 70 "$default" 3>&1 1>&2 2>&3
+        local result
+        while true; do
+            if result=$(whiptail --title "$title" --inputbox "$text" 12 70 "$default" 3>&1 1>&2 2>&3); then
+                echo "$result"
+                return 0
+            fi
+            _ui_abort_confirm || continue
+        done
     else
         echo ""
         echo "=== $title ==="
@@ -61,7 +81,14 @@ ui_inputbox() {
 ui_passwordbox() {
     local title="$1" text="$2"
     if $WHIPTAIL_AVAILABLE; then
-        whiptail --title "$title" --passwordbox "$text" 12 70 3>&1 1>&2 2>&3
+        local result
+        while true; do
+            if result=$(whiptail --title "$title" --passwordbox "$text" 12 70 3>&1 1>&2 2>&3); then
+                echo "$result"
+                return 0
+            fi
+            _ui_abort_confirm || continue
+        done
     else
         echo ""
         echo "=== $title ==="
@@ -87,7 +114,14 @@ ui_menu() {
         cols=$(echo "$size" | cut -d' ' -f2)
         menu_height=$(( (${#items[@]} / 2) + 2 ))
         (( menu_height > rows - 8 )) && menu_height=$((rows - 8))
-        whiptail --title "$title" --menu "$text" "$rows" "$cols" "$menu_height" "${items[@]}" 3>&1 1>&2 2>&3
+        local result
+        while true; do
+            if result=$(whiptail --title "$title" --menu "$text" "$rows" "$cols" "$menu_height" "${items[@]}" 3>&1 1>&2 2>&3); then
+                echo "$result"
+                return 0
+            fi
+            _ui_abort_confirm || continue
+        done
     else
         echo ""
         echo "=== $title ==="
@@ -122,7 +156,14 @@ ui_checklist() {
         cols=$(echo "$size" | cut -d' ' -f2)
         menu_height=$(( (${#items[@]} / 3) + 2 ))
         (( menu_height > rows - 8 )) && menu_height=$((rows - 8))
-        whiptail --title "$title" --checklist "$text" "$rows" "$cols" "$menu_height" "${items[@]}" 3>&1 1>&2 2>&3
+        local result
+        while true; do
+            if result=$(whiptail --title "$title" --checklist "$text" "$rows" "$cols" "$menu_height" "${items[@]}" 3>&1 1>&2 2>&3); then
+                echo "$result"
+                return 0
+            fi
+            _ui_abort_confirm || continue
+        done
     else
         echo ""
         echo "=== $title ==="
@@ -166,7 +207,14 @@ ui_radiolist() {
         cols=$(echo "$size" | cut -d' ' -f2)
         menu_height=$(( (${#items[@]} / 3) + 2 ))
         (( menu_height > rows - 8 )) && menu_height=$((rows - 8))
-        whiptail --title "$title" --radiolist "$text" "$rows" "$cols" "$menu_height" "${items[@]}" 3>&1 1>&2 2>&3
+        local result
+        while true; do
+            if result=$(whiptail --title "$title" --radiolist "$text" "$rows" "$cols" "$menu_height" "${items[@]}" 3>&1 1>&2 2>&3); then
+                echo "$result"
+                return 0
+            fi
+            _ui_abort_confirm || continue
+        done
     else
         echo ""
         echo "=== $title ==="

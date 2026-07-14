@@ -39,7 +39,8 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      - CF_DNS_API_TOKEN=${CF_TOKEN}
+      # Interpolated by docker compose from the .env file next to this compose file
+      - CF_DNS_API_TOKEN=\${CF_DNS_API_TOKEN}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./traefik.yaml:/etc/traefik/traefik.yaml:ro

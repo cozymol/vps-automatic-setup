@@ -1,5 +1,16 @@
 # Module: SSH hardening
 
+# Lockout guard: this config disables password auth and root login, so the
+# setup user MUST have a working key in authorized_keys before we commit.
+SETUP_USER=$(state_get SETUP_USER)
+AUTH_KEYS="/home/${SETUP_USER}/.ssh/authorized_keys"
+if [[ -z "$SETUP_USER" || ! -s "$AUTH_KEYS" ]]; then
+    if ! ui_yesno "LOCKOUT WARNING" "No SSH key found in ${AUTH_KEYS:-<no user>}!\n\nThis module disables password login AND root login.\nWithout a working key you WILL be locked out after the SSH restart.\n\nContinue anyway?"; then
+        log_warn "SSH hardening skipped (no authorized_keys for user)"
+        return 0
+    fi
+fi
+
 SSH_PORT=$(ui_inputbox "SSH Port" "Enter the SSH port to use:" "1897")
 
 if ! validate_port "$SSH_PORT"; then

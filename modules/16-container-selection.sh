@@ -36,28 +36,37 @@ if [[ -z "$SELECTED" ]]; then
     return 0
 fi
 
+FAILED_DEPLOYS=""
+
 deploy_container() {
     local name="$1"
     log_info "Deploying ${name}..."
-    mkdir -p "$CONTAINER_DIR/$name"
-    docker compose -f "$CONTAINER_DIR/$name/docker-compose.yaml" up -d
-    log_success "Container ${name} deployed"
+    if docker compose -f "$CONTAINER_DIR/$name/docker-compose.yaml" up -d; then
+        log_success "Container ${name} deployed"
+    else
+        log_error "Deployment of ${name} failed - compose file kept at $CONTAINER_DIR/$name"
+        FAILED_DEPLOYS="${FAILED_DEPLOYS:+$FAILED_DEPLOYS }$name"
+    fi
 }
 
-# Helper: generate labels or port mapping depending on proxy type
-# Usage: get_network_config <service> <port> [subdomain] [crowdsec]
+# Helper: emit the full labels block (Traefik only - an empty "labels:" key
+# would be invalid compose YAML on the NPM path)
+# Usage: get_labels_block <service> <port> [subdomain] [crowdsec]
 get_labels_block() {
     local service="$1" port="$2" subdomain="${3:-$1}" crowdsec="${4:-false}"
     if [[ "$REVERSE_PROXY" == "traefik" ]]; then
+        echo "    labels:"
         generate_traefik_labels "$service" "$DOMAIN" "$port" "$crowdsec" "$subdomain"
     fi
 }
 
+# Usage: get_ports_block <host_port> <container_port>
+# Host ports must be unique across containers on the NPM path
 get_ports_block() {
-    local port="$1"
+    local host_port="$1" container_port="$2"
     if [[ "$REVERSE_PROXY" == "npm" ]]; then
         echo "    ports:"
-        echo "      - \"127.0.0.1:${port}:${port}\""
+        echo "      - \"127.0.0.1:${host_port}:${container_port}\""
     fi
 }
 
@@ -80,6 +89,10 @@ for item in $SELECTED; do
     # Strip quotes from whiptail output
     name=$(echo "$item" | tr -d '"')
 
+    # Compose file is written with cat > before deployment - the target
+    # directory must exist first
+    mkdir -p "$CONTAINER_DIR/$name"
+
     case "$name" in
         heimdall)
             cat > "$CONTAINER_DIR/heimdall/docker-compose.yaml" <<EOF
@@ -94,8 +107,7 @@ services:
       - TZ=${TZ}
     volumes:
       - ./data:/config
-$(get_ports_block 80)
-    labels:
+$(get_ports_block 8085 80)
 $(get_labels_block heimdall 80 home)
 $(get_networks_block)
 EOF
@@ -112,8 +124,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./data:/data
-$(get_ports_block 9000)
-    labels:
+$(get_ports_block 9000 9000)
 $(get_labels_block portainer 9000)
 $(get_networks_block)
 EOF
@@ -129,8 +140,7 @@ services:
     restart: unless-stopped
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-$(get_ports_block 8080)
-    labels:
+$(get_ports_block 8082 8080)
 $(get_labels_block dozzle 8080)
 $(get_networks_block)
 EOF
@@ -146,7 +156,8 @@ services:
     restart: always
     environment:
       - WATCHTOWER_CLEANUP=true
-      - WATCHTOWER_SCHEDULE=0 4 * * *
+      - WATCHTOWER_SCHEDULE=0 0 4 * * *
+      - TZ=${TZ}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
 EOF
@@ -167,11 +178,16 @@ $(if [[ "$REVERSE_PROXY" == "npm" ]]; then echo '      - "127.0.0.1:3000:3000"';
     volumes:
       - ./work:/opt/adguardhome/work
       - ./conf:/opt/adguardhome/conf
-    labels:
 $(get_labels_block adguard 3000)
 $(get_networks_block)
 EOF
             deploy_container adguard
+            # DNS must be reachable from outside
+            if command_exists ufw; then
+                ufw allow 53/tcp comment 'AdGuard DNS'
+                ufw allow 53/udp comment 'AdGuard DNS'
+                log_info "UFW: opened port 53 for AdGuard DNS"
+            fi
             ;;
 
         jellyfin)
@@ -189,8 +205,7 @@ services:
     volumes:
       - ./data:/config
       - ${DATA_DIR}:/media
-$(get_ports_block 8096)
-    labels:
+$(get_ports_block 8096 8096)
 $(get_labels_block jellyfin 8096 jellyfin true)
 $(get_networks_block)
 EOF
@@ -211,8 +226,7 @@ services:
     volumes:
       - ./data:/config
       - ${DATA_DIR}:/data
-$(get_ports_block 7878)
-    labels:
+$(get_ports_block 7878 7878)
 $(get_labels_block radarr 7878)
 $(get_networks_block)
 EOF
@@ -233,8 +247,7 @@ services:
     volumes:
       - ./data:/config
       - ${DATA_DIR}:/data
-$(get_ports_block 8989)
-    labels:
+$(get_ports_block 8989 8989)
 $(get_labels_block sonarr 8989)
 $(get_networks_block)
 EOF
@@ -255,8 +268,7 @@ services:
     volumes:
       - ./data:/config
       - ${DATA_DIR}:/data
-$(get_ports_block 8080)
-    labels:
+$(get_ports_block 8081 8080)
 $(get_labels_block sabnzbd 8080 download)
 $(get_networks_block)
 EOF
@@ -277,8 +289,7 @@ services:
     volumes:
       - ./data:/config
       - ${DATA_DIR}:/downloads
-$(get_ports_block 8080)
-    labels:
+$(get_ports_block 8080 8080)
 $(get_labels_block qbittorrent 8080)
 $(get_networks_block)
 EOF
@@ -302,14 +313,8 @@ services:
       - VPN_TYPE=wireguard
       - WIREGUARD_PRIVATE_KEY=${VPN_KEY}
       - SERVER_COUNTRIES=${VPN_COUNTRY}
-    labels:
 $(get_labels_block searxng 8080 search true)
-$(if [[ "$REVERSE_PROXY" == "npm" ]]; then
-cat <<PORTS
-    ports:
-      - "127.0.0.1:8080:8080"
-PORTS
-fi)
+$(get_ports_block 8083 8080)
 $(if [[ "$REVERSE_PROXY" == "traefik" ]]; then
 cat <<NET
     networks:
@@ -350,9 +355,9 @@ services:
     restart: unless-stopped
     volumes:
       - ${DATA_DIR}:/srv
-      - ./data:/config
-$(get_ports_block 80)
-    labels:
+      - ./config:/config
+      - ./database:/database
+$(get_ports_block 8084 80)
 $(get_labels_block filebrowser 80)
 $(get_networks_block)
 EOF
@@ -373,8 +378,7 @@ services:
     volumes:
       - ./data:/config
       - ${DATA_DIR}:/sync
-$(get_ports_block 8888)
-    labels:
+$(get_ports_block 8888 8888)
 $(get_labels_block resilio 8888)
 $(get_networks_block)
 EOF
@@ -393,8 +397,7 @@ services:
       - USER_GID=${PGID}
     volumes:
       - ./data:/data
-$(get_ports_block 3000)
-    labels:
+$(get_ports_block 3001 3000)
 $(get_labels_block forgejo 3000 git)
 $(get_networks_block)
 EOF
@@ -403,6 +406,7 @@ EOF
 
         linkwarden)
             NEXTAUTH_SECRET=$(openssl rand -hex 32)
+            LW_DB_PASS=$(openssl rand -hex 16)
             cat > "$CONTAINER_DIR/linkwarden/docker-compose.yaml" <<EOF
 services:
   linkwarden-db:
@@ -410,7 +414,7 @@ services:
     container_name: linkwarden-db
     restart: unless-stopped
     environment:
-      - POSTGRES_PASSWORD=linkwarden
+      - POSTGRES_PASSWORD=${LW_DB_PASS}
       - POSTGRES_DB=linkwarden
     volumes:
       - ./db-data:/var/lib/postgresql/data
@@ -426,13 +430,12 @@ fi)
     container_name: linkwarden
     restart: unless-stopped
     environment:
-      - DATABASE_URL=postgresql://postgres:linkwarden@linkwarden-db:5432/linkwarden
+      - DATABASE_URL=postgresql://postgres:${LW_DB_PASS}@linkwarden-db:5432/linkwarden
       - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
       - NEXTAUTH_URL=https://links.${DOMAIN}
     depends_on:
       - linkwarden-db
-$(get_ports_block 3000)
-    labels:
+$(get_ports_block 3002 3000)
 $(get_labels_block linkwarden 3000 links)
 $(if [[ "$REVERSE_PROXY" == "traefik" ]]; then
 cat <<NET
@@ -500,8 +503,7 @@ fi)
     depends_on:
       - nextcloud-db
       - nextcloud-redis
-$(get_ports_block 80)
-    labels:
+$(get_ports_block 8086 80)
 $(get_labels_block nextcloud 80 cloud)
 $(if [[ "$REVERSE_PROXY" == "traefik" ]]; then
 cat <<NET
@@ -523,16 +525,53 @@ EOF
             ;;
 
         open-notebook)
+            ON_ENC_KEY=$(openssl rand -hex 32)
+            ON_DB_PASS=$(openssl rand -hex 16)
             cat > "$CONTAINER_DIR/open-notebook/docker-compose.yaml" <<EOF
 services:
+  surrealdb:
+    image: surrealdb/surrealdb:v2
+    container_name: open-notebook-db
+    restart: unless-stopped
+    user: root
+    command: ["start", "--log", "info", "--user", "root", "--pass", "${ON_DB_PASS}", "rocksdb:/mydata/mydatabase.db"]
+    volumes:
+      - ./surreal_data:/mydata
+$(if [[ "$REVERSE_PROXY" == "traefik" ]]; then
+cat <<NET
+    networks:
+      - frontend
+NET
+fi)
+
   open-notebook:
-    image: open-notebook:latest
+    image: lfnovo/open_notebook:v1-latest
     container_name: open-notebook
     restart: unless-stopped
-$(get_ports_block 8080)
-    labels:
-$(get_labels_block open-notebook 8080)
-$(get_networks_block)
+    environment:
+      - OPEN_NOTEBOOK_ENCRYPTION_KEY=${ON_ENC_KEY}
+      - SURREAL_URL=ws://open-notebook-db:8000/rpc
+      - SURREAL_USER=root
+      - SURREAL_PASSWORD=${ON_DB_PASS}
+      - SURREAL_NAMESPACE=open_notebook
+      - SURREAL_DATABASE=open_notebook
+    volumes:
+      - ./notebook_data:/app/data
+    depends_on:
+      - surrealdb
+$(get_ports_block 8502 8502)
+$(get_labels_block open-notebook 8502 notebook)
+$(if [[ "$REVERSE_PROXY" == "traefik" ]]; then
+cat <<NET
+    networks:
+      - frontend
+
+networks:
+  frontend:
+    external: true
+    name: ${FRONTEND_NETWORK}
+NET
+fi)
 EOF
             deploy_container open-notebook
             ;;
@@ -542,4 +581,10 @@ done
 # Save list of installed containers
 INSTALLED_LIST=$(echo "$SELECTED" | tr -d '"')
 state_set CONTAINERS_INSTALLED "$INSTALLED_LIST"
-log_success "All selected containers deployed"
+
+if [[ -n "$FAILED_DEPLOYS" ]]; then
+    log_warn "Some deployments failed: ${FAILED_DEPLOYS}"
+    log_warn "Fix and retry with: docker compose -f ${CONTAINER_DIR}/<name>/docker-compose.yaml up -d"
+else
+    log_success "All selected containers deployed"
+fi

@@ -39,18 +39,18 @@ labels:
 EOF
 fi
 
-# Generate config.yaml
-cat > "$CONTAINER_DIR/crowdsec/config/config.yaml" <<EOF
-common:
-  daemonize: false
-  log_media: stdout
+# Override via config.yaml.local - the container entrypoint only populates
+# /etc/crowdsec with its full default config when config.yaml does NOT exist,
+# so we must never pre-create config.yaml itself (a minimal one lacks
+# config_paths/db_config/etc. and sends the container into a crash loop).
+cat > "$CONTAINER_DIR/crowdsec/config/config.yaml.local" <<EOF
 api:
   server:
     listen_uri: 0.0.0.0:8080
     trusted_ips:
       - 127.0.0.1
       - ::1
-      - ${FRONTEND_SUBNET}
+$([[ -n "$FRONTEND_SUBNET" ]] && echo "      - ${FRONTEND_SUBNET}")
       - 10.0.0.0/8
       - 172.16.0.0/12
 EOF
@@ -120,14 +120,19 @@ ui_msgbox "CrowdSec Console" "To enroll this instance with the CrowdSec Console:
 
 ENROLL_KEY=$(ui_inputbox "CrowdSec Enrollment" "Paste your CrowdSec enrollment key:" "")
 if [[ -n "$ENROLL_KEY" ]]; then
-    docker exec crowdsec cscli console enroll -e context "$ENROLL_KEY"
-    log_success "CrowdSec enrolled (accept in console dashboard)"
+    if docker exec crowdsec cscli console enroll -e context "$ENROLL_KEY"; then
+        log_success "CrowdSec enrolled (accept in console dashboard)"
+    else
+        log_warn "Enrollment failed - you can enroll later with: docker exec crowdsec cscli console enroll -e context <KEY>"
+    fi
 else
     log_warn "Enrollment skipped - you can enroll later manually"
 fi
 
-# Generate bouncer keys
+# Generate bouncer keys (delete first so re-runs get fresh keys instead of failing)
 log_info "Generating bouncer API keys..."
+docker exec crowdsec cscli bouncers delete firewall-bouncer &>/dev/null || true
+docker exec crowdsec cscli bouncers delete proxy-bouncer &>/dev/null || true
 CS_FW_KEY=$(docker exec crowdsec cscli bouncers add firewall-bouncer -o raw)
 CS_PROXY_KEY=$(docker exec crowdsec cscli bouncers add proxy-bouncer -o raw)
 
@@ -135,6 +140,4 @@ state_set CS_FW_BOUNCER_KEY "$CS_FW_KEY"
 state_set CS_PROXY_BOUNCER_KEY "$CS_PROXY_KEY"
 state_set CROWDSEC_INSTALLED true
 
-log_success "CrowdSec installed and configured"
-log_info "Firewall bouncer key: $CS_FW_KEY"
-log_info "Proxy bouncer key: $CS_PROXY_KEY"
+log_success "CrowdSec installed and configured (bouncer keys stored in state file)"

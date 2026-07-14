@@ -2,11 +2,21 @@
 
 log_info "Finalizing setup..."
 
-# Restart SSH to apply any pending changes
-systemctl restart sshd
+# Restart SSH to apply any pending changes.
+# Ubuntu 22.10+ uses systemd socket activation: the listen port comes from a
+# generator-created ssh.socket drop-in, so restarting only ssh.service would
+# leave sshd on the old port. daemon-reload re-runs the generator, then the
+# socket (if used) and the service both get restarted.
+systemctl daemon-reload
+if systemctl is-enabled --quiet ssh.socket 2>/dev/null || systemctl is-active --quiet ssh.socket 2>/dev/null; then
+    systemctl restart ssh.socket
+    systemctl try-restart ssh.service 2>/dev/null || true
+else
+    systemctl restart ssh 2>/dev/null || systemctl restart sshd
+fi
 
 # Gather state for summary
-HOSTNAME=$(state_get HOSTNAME "$(hostname)")
+HOSTNAME=$(state_get SETUP_HOSTNAME "$(hostname)")
 SETUP_USER=$(state_get SETUP_USER)
 SSH_PORT=$(state_get SSH_PORT "22")
 UFW_STATUS=$(ufw status 2>/dev/null | head -1 || echo "unknown")

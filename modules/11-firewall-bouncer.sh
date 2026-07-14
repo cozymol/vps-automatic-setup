@@ -31,9 +31,9 @@ api_url: ${API_URL}
 api_key: ${CS_FW_BOUNCER_KEY}
 deny_action: DROP
 deny_log: false
+# iptables can only enforce bans (captcha is a proxy-level remediation)
 supported_decisions_types:
   - ban
-  - captcha
 blacklists_ipv4: crowdsec-blacklists
 blacklists_ipv6: crowdsec6-blacklists
 iptables_chains:

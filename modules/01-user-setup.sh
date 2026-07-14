@@ -37,18 +37,32 @@ mkdir -p "$SSH_DIR"
 
 case "$SSH_CHOICE" in
     create)
-        ssh-keygen -t ed25519 -f "$SSH_DIR/id_ed25519" -N "" -C "${SETUP_USER}@${SETUP_HOSTNAME}"
-        cat "$SSH_DIR/id_ed25519.pub" >> "$SSH_DIR/authorized_keys"
-        log_success "SSH keypair generated"
+        if [[ -f "$SSH_DIR/id_ed25519" ]]; then
+            log_warn "SSH keypair already exists, skipping generation"
+        else
+            ssh-keygen -t ed25519 -f "$SSH_DIR/id_ed25519" -N "" -C "${SETUP_USER}@${SETUP_HOSTNAME}"
+            log_success "SSH keypair generated"
+        fi
+        touch "$SSH_DIR/authorized_keys"
+        grep -qxF "$(cat "$SSH_DIR/id_ed25519.pub")" "$SSH_DIR/authorized_keys" \
+            || cat "$SSH_DIR/id_ed25519.pub" >> "$SSH_DIR/authorized_keys"
         ;;
     paste)
-        PUB_KEY=$(ui_inputbox "SSH Public Key" "Paste the public key (ssh-ed25519 ... or ssh-rsa ...):" "")
-        if [[ -n "$PUB_KEY" ]]; then
-            echo "$PUB_KEY" >> "$SSH_DIR/authorized_keys"
-            log_success "Public key added to authorized_keys"
-        else
-            log_warn "No key provided, skipping"
-        fi
+        while true; do
+            PUB_KEY=$(ui_inputbox "SSH Public Key" "Paste the public key (ssh-ed25519 ... or ssh-rsa ...):" "")
+            if [[ -z "$PUB_KEY" ]]; then
+                log_warn "No key provided, skipping"
+                break
+            fi
+            if [[ "$PUB_KEY" =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)[[:space:]] ]]; then
+                touch "$SSH_DIR/authorized_keys"
+                grep -qxF "$PUB_KEY" "$SSH_DIR/authorized_keys" \
+                    || echo "$PUB_KEY" >> "$SSH_DIR/authorized_keys"
+                log_success "Public key added to authorized_keys"
+                break
+            fi
+            ui_msgbox "Invalid Key" "That does not look like a valid SSH public key.\nExpected format: ssh-ed25519 AAAA... comment"
+        done
         ;;
 esac
 
@@ -59,9 +73,11 @@ chmod 600 "$SSH_DIR/authorized_keys" 2>/dev/null || true
 [[ -f "$SSH_DIR/id_ed25519.pub" ]] && chmod 644 "$SSH_DIR/id_ed25519.pub"
 chown -R "$SETUP_USER:$SETUP_USER" "$SSH_DIR"
 
-# Copy keys to /opt/ssh-keys for easy retrieval
+# Copy keys to /opt/ssh-keys for easy retrieval - owned by the user so
+# they can actually read them without sudo, directory closed to others
 KEY_BACKUP="/opt/ssh-keys/$SETUP_USER"
-mkdir -p "$KEY_BACKUP"
+install -d -m 755 /opt/ssh-keys
+install -d -m 700 "$KEY_BACKUP"
 if [[ -f "$SSH_DIR/id_ed25519" ]]; then
     cp "$SSH_DIR/id_ed25519" "$KEY_BACKUP/"
     cp "$SSH_DIR/id_ed25519.pub" "$KEY_BACKUP/"
@@ -69,7 +85,9 @@ if [[ -f "$SSH_DIR/id_ed25519" ]]; then
     chmod 644 "$KEY_BACKUP/id_ed25519.pub"
 fi
 cp "$SSH_DIR/authorized_keys" "$KEY_BACKUP/" 2>/dev/null || true
+chown -R "$SETUP_USER:$SETUP_USER" "$KEY_BACKUP"
 
+state_set SSH_KEY_PATH "$KEY_BACKUP"
 state_set SETUP_USER "$SETUP_USER"
 state_set SETUP_PUID "$(id -u "$SETUP_USER")"
 state_set SETUP_PGID "$(id -g "$SETUP_USER")"

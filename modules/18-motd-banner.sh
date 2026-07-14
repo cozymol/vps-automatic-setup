@@ -22,7 +22,8 @@ KERNEL=$(uname -r)
 UPTIME=$(uptime -p)
 CONTAINERS=$(docker ps -q 2>/dev/null | wc -l)
 DISK=$(df -h / | awk 'NR==2 {printf "%s / %s (%s used)", $3, $2, $5}')
-RAM=$(free -h | awk '/Mem:/ {printf "%s / %s (%s used)", $3, $2, int($3/$2*100)"%"}' 2>/dev/null || free -h | awk '/Mem:/ {printf "%s / %s", $3, $2}')
+# free -m keeps both values in the same unit so the percentage is correct
+RAM=$(free -m | awk '/Mem:/ {printf "%d MB / %d MB (%d%% used)", $3, $2, ($3/$2)*100}')
 CS_DECISIONS=$(docker exec crowdsec cscli decisions list -o json 2>/dev/null | jq 'length' 2>/dev/null || echo "N/A")
 LAST_LOGIN=$(lastlog -u "$(whoami)" 2>/dev/null | tail -1 | awk '{print $4, $5, $6, $7, $8, $9}' || echo "N/A")
 

@@ -3,8 +3,17 @@
 
 set -euo pipefail
 
-STATE_FILE="${STATE_FILE:-/tmp/vps-setup-state.env}"
-LOG_FILE="${LOG_FILE:-/tmp/vps-setup.log}"
+# State and log live outside /tmp so they survive a reboot (resume) and can
+# be locked down - they contain API tokens and bouncer keys.
+STATE_DIR="${STATE_DIR:-/var/lib/vps-setup}"
+STATE_FILE="${STATE_FILE:-$STATE_DIR/state.env}"
+LOG_FILE="${LOG_FILE:-$STATE_DIR/setup.log}"
+
+state_init() {
+    install -d -m 700 "$(dirname "$STATE_FILE")"
+    touch "$STATE_FILE" "$LOG_FILE"
+    chmod 600 "$STATE_FILE" "$LOG_FILE"
+}
 
 # Colors
 RED='\033[0;31m'
@@ -15,20 +24,21 @@ CYAN='\033[0;36m'
 BOLD='\033[1m'
 NC='\033[0m'
 
+# tee must not kill the script (set -e) when the log file is not writable yet
 log_info() {
-    echo -e "${BLUE}[INFO]${NC} $*" | tee -a "$LOG_FILE"
+    echo -e "${BLUE}[INFO]${NC} $*" | tee -a "$LOG_FILE" 2>/dev/null || true
 }
 
 log_success() {
-    echo -e "${GREEN}[OK]${NC} $*" | tee -a "$LOG_FILE"
+    echo -e "${GREEN}[OK]${NC} $*" | tee -a "$LOG_FILE" 2>/dev/null || true
 }
 
 log_warn() {
-    echo -e "${YELLOW}[WARN]${NC} $*" | tee -a "$LOG_FILE"
+    echo -e "${YELLOW}[WARN]${NC} $*" | tee -a "$LOG_FILE" 2>/dev/null || true
 }
 
 log_error() {
-    echo -e "${RED}[ERROR]${NC} $*" | tee -a "$LOG_FILE" >&2
+    { echo -e "${RED}[ERROR]${NC} $*" | tee -a "$LOG_FILE" 2>/dev/null || true; } >&2
 }
 
 die() {
@@ -73,7 +83,10 @@ state_set() {
     local key="$1" value="$2"
     touch "$STATE_FILE"
     if grep -q "^${key}=" "$STATE_FILE" 2>/dev/null; then
-        sed -i "s|^${key}=.*|${key}=\"${value}\"|" "$STATE_FILE"
+        # Escape sed replacement metacharacters (\ & |) in the value
+        local escaped
+        escaped=$(printf '%s' "$value" | sed -e 's/[\\&|]/\\&/g')
+        sed -i "s|^${key}=.*|${key}=\"${escaped}\"|" "$STATE_FILE"
     else
         echo "${key}=\"${value}\"" >> "$STATE_FILE"
     fi
